@@ -1,0 +1,1086 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>TCG Shop Ledger</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: sticky header with tabs; dashboard = KPI strips (today / month / stock) → chart → two-column breakdowns; inventory & sales = filter bar + scrollable ledger table */
+:root {
+  color-scheme: dark;
+  --bg: #121212; --surface: #1B1B1B; --surface-2: #262626; --fg: #EDEDED; --muted: #9A9A9A; --line: #2F2F2F;
+  --accent: #8E98FF; --accent-soft: #262A45; --accent-ink: #121212;
+  --gain: #45CF9B; --gain-bg: #143027; --loss: #FF7D72; --loss-bg: #3A1E1D; --warn: #F2B550; --warn-bg: #33290F;
+  --bar-rev: #3A3A3A;
+  --font-display: "Bricolage Grotesque", "Inter", system-ui, sans-serif;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-num: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --r: 10px;
+}
+
+* { box-sizing: border-box }
+body { background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 14px; line-height: 1.45 }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--surface) }
+.num, td.n, .kpi .v { font-family: var(--font-num); font-variant-numeric: tabular-nums }
+.wrap { max-width: 1180px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)) }
+
+header.top { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--surface); border-bottom: 1px solid var(--line) }
+header.top .wrap { display: flex; align-items: center; gap: 16px; padding-block: 10px; flex-wrap: wrap }
+.brand { display: flex; align-items: center; gap: 10px; margin-right: auto }
+.mark { width: 22px; height: 30px; border-radius: 4px; border: 2px solid var(--fg); position: relative; overflow: hidden; transform: rotate(-6deg) }
+.mark::after { content: ""; position: absolute; inset: 0; background: linear-gradient(125deg, transparent 20%, var(--accent) 45%, var(--gain) 60%, transparent 80%); opacity: .55 }
+.brand h1 { font-family: var(--font-display); font-size: 19px; font-weight: 700; margin: 0; letter-spacing: -0.01em }
+nav.tabs { display: flex; gap: 4px; background: var(--surface-2); padding: 3px; border-radius: 9px }
+nav.tabs a { color: var(--muted); text-decoration: none; padding: 6px 14px; border-radius: 7px; font-weight: 500 }
+nav.tabs a[aria-current="page"] { background: var(--surface); color: var(--fg); box-shadow: 0 1px 2px rgb(0 0 0 / .08) }
+.head-actions { display: flex; gap: 8px }
+
+button, .btn { font: inherit; font-weight: 500; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); padding: 7px 12px; cursor: pointer; white-space: nowrap }
+button:hover { border-color: var(--muted) }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent) }
+button.primary:hover { filter: brightness(1.08) }
+button.ghost { background: transparent; border-color: transparent; color: var(--muted); padding: 5px 8px }
+button.ghost:hover { color: var(--fg); background: var(--surface-2) }
+button.sell { background: var(--gain-bg); color: var(--gain); border-color: transparent; font-weight: 600 }
+button.danger { background: var(--loss); color: #fff; border-color: var(--loss) }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+button:disabled { opacity: .5; cursor: default }
+
+main { padding-block: 22px 60px }
+.banner { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 10px 14px; border-radius: var(--r); background: var(--warn-bg); color: var(--warn); margin-bottom: 18px }
+.banner b { color: inherit }
+.banner button { margin-left: auto }
+
+section.block { margin-bottom: 28px }
+.sec-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 10px; flex-wrap: wrap }
+.sec-head h2 { font-family: var(--font-display); font-size: 17px; font-weight: 600; margin: 0; text-wrap: balance }
+.sec-head .sub { color: var(--muted); font-size: 13px }
+.sec-head .right { margin-left: auto; display: flex; gap: 6px; align-items: center }
+.eyebrow { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 600 }
+
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden }
+.kpi { background: var(--surface); padding: 14px 16px; min-width: 0 }
+.kpi .l { font-size: 12px; color: var(--muted); font-weight: 500 }
+.kpi .v { font-size: 22px; font-weight: 500; margin-top: 4px; letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.kpi .d { font-size: 12px; color: var(--muted); margin-top: 2px }
+.pos { color: var(--gain) } .neg { color: var(--loss) } .wrn { color: var(--warn) }
+
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 16px; min-width: 0 }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px }
+.chart-wrap { overflow-x: auto }
+.chart-wrap svg { display: block; width: 100%; min-width: 520px; height: auto }
+.legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 6px }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px }
+
+.hbars { display: grid; gap: 10px }
+.hbar .row { display: flex; justify-content: space-between; gap: 8px; font-size: 13px }
+.hbar .track { height: 8px; background: var(--surface-2); border-radius: 4px; margin-top: 4px; overflow: hidden }
+.hbar .fill { height: 100% ; background: var(--accent); border-radius: 4px }
+.hbar .fill.neg { background: var(--loss) }
+
+.list { display: grid; gap: 0 }
+.list .li { display: flex; gap: 10px; align-items: center; padding: 9px 0; border-top: 1px solid var(--line) }
+.list .li:first-child { border-top: 0 }
+.list .li .main { min-width: 0; flex: 1 }
+.list .li .main b { font-weight: 600; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.list .li .meta { color: var(--muted); font-size: 12px }
+.empty-note { color: var(--muted); padding: 12px 0 }
+
+.chip { display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 99px; background: var(--surface-2); color: var(--muted); white-space: nowrap; letter-spacing: .02em }
+.chip.gain { background: var(--gain-bg); color: var(--gain) }
+.chip.loss { background: var(--loss-bg); color: var(--loss) }
+.chip.warn { background: var(--warn-bg); color: var(--warn) }
+.chip.acc { background: var(--accent-soft); color: var(--accent) }
+
+.filters { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; align-items: center }
+.filters input[type=search] { flex: 1 1 220px; min-width: 0 }
+input, select, textarea { font: inherit; color: var(--fg); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; min-width: 0 }
+textarea { resize: vertical }
+
+.table-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r) }
+table { border-collapse: collapse; width: 100%; font-size: 13px }
+th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; padding: 10px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; background: var(--surface) }
+td { padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: middle }
+tr:last-child td { border-bottom: 0 }
+td.n, th.n { text-align: right; white-space: nowrap }
+td .nm { font-weight: 600 }
+td .sub { color: var(--muted); font-size: 12px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 2px }
+td.act { white-space: nowrap; text-align: right }
+tr.soldout td { color: var(--muted) }
+tfoot td { font-weight: 600; background: var(--surface-2) }
+.totals { display: flex; gap: 18px; flex-wrap: wrap; margin-bottom: 12px; font-size: 13px; color: var(--muted) }
+.totals b { color: var(--fg); font-family: var(--font-num); font-weight: 500 }
+
+.empty { text-align: center; padding: 48px 20px; background: var(--surface); border: 1px dashed var(--line); border-radius: var(--r) }
+.empty h3 { font-family: var(--font-display); margin: 0 0 6px; font-size: 18px }
+.empty p { color: var(--muted); margin: 0 auto 14px; max-width: 46ch }
+
+dialog { border: 1px solid var(--line); border-radius: 14px; padding: 0; background: var(--surface); color: var(--fg); width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 40px) }
+dialog::backdrop { background: rgb(10 12 25 / .45) }
+dialog form { padding: 20px; display: grid; gap: 14px }
+dialog h3 { font-family: var(--font-display); font-size: 18px; margin: 0 }
+.fgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px }
+.field { display: grid; gap: 4px; min-width: 0 }
+.field label { font-size: 12px; font-weight: 500; color: var(--muted) }
+.field.wide { grid-column: 1 / -1 }
+.d-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap }
+.d-actions .left { margin-right: auto }
+.preview { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: var(--line); border-radius: 8px; overflow: hidden; border: 1px solid var(--line) }
+.preview div { background: var(--surface-2); padding: 8px 10px; min-width: 0 }
+.preview span { display: block; font-size: 11px; color: var(--muted) }
+.preview b { font-family: var(--font-num); font-weight: 500; font-size: 14px }
+@media (max-width: 480px) { .preview { grid-template-columns: repeat(2, 1fr) } .brand h1 { font-size: 17px } nav.tabs a { padding: 6px 10px } }
+.hint { font-size: 12px; color: var(--muted) }
+
+.toast { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); background: var(--fg); color: var(--bg); padding: 9px 16px; border-radius: 9px; font-weight: 500; z-index: 50; max-width: calc(100vw - 32px) }
+.month-nav { display: flex; align-items: center; gap: 4px }
+.month-nav span { min-width: 120px; text-align: center; font-weight: 600 }
+@media (prefers-reduced-motion: no-preference) { .kpi, .panel { transition: border-color .15s } }
+.sku { font-family: var(--font-num); font-size: 11px; color: var(--fg); background: var(--surface-2); border-radius: 4px; padding: 1px 5px; letter-spacing: .02em; white-space: nowrap }
+.prog { display: grid; gap: 3px; min-width: 140px }
+.prog .bar { height: 7px; border-radius: 4px; background: var(--surface-2); overflow: hidden; position: relative }
+.prog .bar i { position: absolute; inset: 0 auto 0 0; background: var(--accent); border-radius: 4px }
+.prog .bar i.val { background: var(--gain); opacity: .45 }
+.prog .t { font-size: 12px; color: var(--muted) }
+.prog .t b { color: var(--fg); font-family: var(--font-num); font-weight: 500 }
+dialog.wide { width: min(940px, calc(100vw - 24px)) }
+.step { display: grid; gap: 10px; padding-top: 14px; border-top: 1px solid var(--line) }
+.step h4 { margin: 0; font-size: 14px; font-weight: 600 }
+.drop { border: 1.5px dashed var(--line); border-radius: 10px; padding: 18px; text-align: center; color: var(--muted) }
+.drop.over { border-color: var(--accent); background: var(--accent-soft) }
+.seg { display: inline-flex; background: var(--surface-2); border-radius: 8px; padding: 3px; gap: 3px; flex-wrap: wrap }
+.seg label { padding: 5px 10px; border-radius: 6px; cursor: pointer; font-weight: 500; color: var(--muted) }
+.seg input { position: absolute; opacity: 0; pointer-events: none }
+.seg label:has(input:checked) { background: var(--surface); color: var(--fg); box-shadow: 0 1px 2px rgb(0 0 0 / .08) }
+.seg label:has(input:focus-visible) { outline: 2px solid var(--accent) }
+.mini-table { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; max-height: 320px; overflow-y: auto }
+.mini-table table { font-size: 12px }
+.mini-table th { position: sticky; top: 0 }
+.mini-table td, .mini-table th { padding: 6px 10px }
+details.paste summary { cursor: pointer; color: var(--accent); font-weight: 500; font-size: 13px }
+.lot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 12px }
+.lot-card { display: grid; gap: 10px; align-content: start }
+.lot-card .top { display: flex; justify-content: space-between; align-items: center; gap: 8px }
+.lot-card .nm { font-weight: 600; font-size: 15px }
+.lot-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; font-size: 13px }
+.lot-stats span { display: block; font-size: 11px; color: var(--muted) }
+.lot-stats b { font-family: var(--font-num); font-weight: 500 }
+.lot-card .acts { display: flex; gap: 6px }
+.lot-card .acts button { flex: 1 }
+.lot-card .prog { min-width: 0 }
+</style>
+
+<header class="top">
+  <div class="wrap">
+    <div class="brand"><div class="mark" aria-hidden="true"></div><h1>TCG Shop Ledger</h1></div>
+    <nav class="tabs" aria-label="Sections">
+      <a href="#dashboard" data-tab="dashboard">Dashboard</a>
+      <a href="#inventory" data-tab="inventory">Inventory</a>
+      <a href="#lots" data-tab="lots">Lots</a>
+      <a href="#sales" data-tab="sales">Sales</a>
+    </nav>
+    <div class="head-actions">
+      <button class="ghost" id="btn-settings" type="button" title="Settings">Settings</button>
+      <button id="btn-import" type="button">Import CSV</button>
+      <button class="primary" id="btn-add" type="button">+ Add item</button>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <div id="banners"></div>
+  <div id="view"></div>
+</main>
+
+<!-- Item dialog -->
+<dialog id="dlg-item">
+  <form id="form-item" method="dialog">
+    <h3><span id="item-title">Add item</span> <span class="sku" id="item-sku" hidden></span></h3>
+    <div class="fgrid">
+      <div class="field wide"><label for="f-name">Card or product name *</label><input id="f-name" required placeholder="e.g. Charizard ex – Special Illustration Rare"></div>
+      <div class="field wide"><label for="f-lot">Lot</label><select id="f-lot"></select><span class="hint" id="f-lot-hint">The SKU is assigned from the lot when you save.</span></div>
+      <div class="field"><label for="f-game">Game</label><input id="f-game" list="games" placeholder="Pokémon"></div>
+      <div class="field"><label for="f-set">Set / number</label><input id="f-set" placeholder="OBF 223/197"></div>
+      <div class="field"><label for="f-cat">Type</label><select id="f-cat"><option>Single</option><option>Sealed</option><option>Graded</option><option>Lot / bulk</option><option>Accessory</option></select></div>
+      <div class="field"><label for="f-cond">Condition / grade</label><input id="f-cond" list="conds" placeholder="NM"></div>
+      <div class="field"><label for="f-qty">Quantity in stock</label><input id="f-qty" type="number" min="0" step="1" value="1" required></div>
+      <div class="field"><label for="f-cost">Cost per unit *</label><input id="f-cost" type="number" min="0" step="0.01" required></div>
+      <div class="field"><label for="f-price">List price per unit *</label><input id="f-price" type="number" min="0" step="0.01" required></div>
+      <div class="field"><label for="f-market">Market price (optional)</label><input id="f-market" type="number" min="0" step="0.01" placeholder="from TCGplayer, Cardmarket…"></div>
+      <div class="field"><label for="f-date">Acquired on</label><input id="f-date" type="date"></div>
+      <div class="field"><label for="f-source">Bought from</label><input id="f-source" placeholder="Buylist, collection, distributor…"></div>
+      <div class="field wide"><label for="f-notes">Notes</label><textarea id="f-notes" rows="2"></textarea></div>
+    </div>
+    <div class="preview" id="item-preview"></div>
+    <div class="d-actions">
+      <button type="button" class="ghost left" id="item-delete" hidden>Delete item</button>
+      <button type="button" data-close>Cancel</button>
+      <button type="submit" class="primary" id="item-save">Save item</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Sell dialog -->
+<dialog id="dlg-sell">
+  <form id="form-sell" method="dialog">
+    <h3>Mark as sold</h3>
+    <div class="hint" id="sell-item-label"></div>
+    <div class="fgrid">
+      <div class="field"><label for="s-qty">Units sold</label><input id="s-qty" type="number" min="1" step="1" value="1" required></div>
+      <div class="field"><label for="s-price">Sale price per unit</label><input id="s-price" type="number" min="0" step="0.01" required></div>
+      <div class="field"><label for="s-channel">Sold on</label><select id="s-channel"></select></div>
+      <div class="field"><label for="s-date">Date</label><input id="s-date" type="date" required></div>
+      <div class="field"><label for="s-fees">Platform / payment fees</label><input id="s-fees" type="number" min="0" step="0.01" value="0"></div>
+      <div class="field"><label for="s-ship">Shipping & supplies you paid</label><input id="s-ship" type="number" min="0" step="0.01" value="0"></div>
+    </div>
+    <div class="hint" id="sell-fee-hint"></div>
+    <div class="preview" id="sell-preview"></div>
+    <div class="d-actions">
+      <button type="button" data-close>Cancel</button>
+      <button type="submit" class="primary">Record sale</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Settings dialog -->
+<dialog id="dlg-settings">
+  <form id="form-settings" method="dialog">
+    <h3>Settings</h3>
+    <div class="fgrid">
+      <div class="field"><label for="g-cur">Currency (ISO code)</label><input id="g-cur" maxlength="3" placeholder="USD"></div>
+      <div class="field"><label for="g-age">Flag stock as aging after (days)</label><input id="g-age" type="number" min="1" step="1"></div>
+      <div class="field"><label for="g-estfee">Fee % used for potential margins</label><input id="g-estfee" type="number" min="0" max="100" step="0.1"></div>
+    </div>
+    <div class="eyebrow">Default fee % by sales channel</div>
+    <div class="hint">Pre-fills the fee when you record a sale. These are starting guesses: set them to what your accounts actually charge.</div>
+    <div class="fgrid" id="g-fees"></div>
+    <div class="d-actions">
+      <button type="button" data-close>Cancel</button>
+      <button type="submit" class="primary">Save settings</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Lot dialog -->
+<dialog id="dlg-lot">
+  <form id="form-lot" method="dialog">
+    <h3><span id="lot-title">New lot</span> <span class="sku" id="lot-code"></span></h3>
+    <div class="fgrid">
+      <div class="field wide"><label for="l-name">Lot name *</label><input id="l-name" required placeholder="e.g. Estate collection – Pokémon binders"></div>
+      <div class="field"><label for="l-paid">Total price paid *</label><input id="l-paid" type="number" min="0" step="0.01" required></div>
+      <div class="field"><label for="l-date">Bought on</label><input id="l-date" type="date"></div>
+      <div class="field"><label for="l-source">Bought from</label><input id="l-source" placeholder="Walk-in, Facebook, auction…"></div>
+      <div class="field wide"><label for="l-notes">Notes</label><textarea id="l-notes" rows="2"></textarea></div>
+    </div>
+    <div class="hint">Lot results use this total. Changing it later doesn't change the cost already spread across the lot's cards.</div>
+    <div class="d-actions">
+      <button type="button" class="ghost left" id="lot-delete" hidden>Delete lot</button>
+      <button type="button" data-close>Cancel</button>
+      <button type="submit" class="primary" id="lot-save">Save lot</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Import dialog -->
+<dialog id="dlg-import" class="wide">
+  <form id="form-import" method="dialog">
+    <h3>Import a lot from CSV</h3>
+    <div class="hint">Export your collection or portfolio from Collectr as CSV, then choose the file here. Other apps' CSV exports work too: check the column matches below.</div>
+    <div class="drop" id="imp-drop">
+      <input type="file" id="imp-file" accept=".csv,text/csv,text/plain" aria-label="CSV file">
+      <div class="hint" style="margin-top:6px">or drop the file here</div>
+    </div>
+    <details class="paste"><summary>Paste CSV text instead</summary><textarea id="imp-paste" rows="5" style="width:100%;margin-top:8px" placeholder="Product Name,Set,Quantity,Market Price…"></textarea><button type="button" id="imp-paste-go" style="margin-top:6px">Read pasted text</button></details>
+    <div id="imp-body"></div>
+    <div class="d-actions">
+      <span class="hint left" id="imp-status"></span>
+      <button type="button" data-close>Cancel</button>
+      <button type="submit" class="primary" id="imp-go" disabled>Import</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Confirm dialog -->
+<dialog id="dlg-confirm">
+  <form method="dialog" id="form-confirm">
+    <h3 id="c-title">Are you sure?</h3>
+    <p id="c-body" class="hint" style="font-size:14px;margin:0"></p>
+    <div class="d-actions"><button type="button" data-close>Cancel</button><button type="submit" class="danger" id="c-yes">Delete</button></div>
+  </form>
+</dialog>
+
+<datalist id="games"><option>Pokémon</option><option>Magic: The Gathering</option><option>Yu-Gi-Oh!</option><option>One Piece</option><option>Disney Lorcana</option><option>Flesh and Blood</option><option>Digimon</option><option>Dragon Ball Super</option><option>Star Wars: Unlimited</option></datalist>
+<datalist id="conds"><option>NM</option><option>LP</option><option>MP</option><option>HP</option><option>DMG</option><option>Sealed</option><option>PSA 10</option><option>PSA 9</option><option>BGS 9.5</option><option>CGC 10</option></datalist>
+
+<script>
+"use strict";
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const num = v => { const n = parseFloat(v); return Number.isFinite(n) ? n : 0 };
+const pad = n => String(n).padStart(2, "0");
+const dayKey = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const monthKey = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
+const newId = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const daysSince = k => { if (!k) return null; const [y, m, d] = k.split("-").map(Number); const t = new Date(y, m - 1, d); return Math.floor((new Date().setHours(0,0,0,0) - t) / 864e5) };
+
+const CHANNELS = ["In person / shop", "TCGplayer", "eBay", "Cardmarket", "Whatnot", "Card show", "Facebook / Discord", "Other"];
+const DEFAULTS = { currency: "USD", agingDays: 90, estFeePct: 10, fees: { "In person / shop": 0, "TCGplayer": 12.75, "eBay": 13.25, "Cardmarket": 5, "Whatnot": 8, "Card show": 0, "Facebook / Discord": 3, "Other": 0 } };
+
+const S = { items: new Map(), sales: new Map(), lots: new Map(), settings: structuredClone(DEFAULTS), mode: "loading", got: { items: false, sales: false, lots: false }, slow: false, month: monthKey(), q: "", game: "", lot: "", status: "stock", sort: "new", sq: "", smonth: "", lq: "", lstatus: "open" };
+
+/* ---------- SKUs ----------
+   Lot items: L004-017 (lot code + position in lot). Single purchases: S-0042. */
+const pad3 = n => String(n).padStart(3, "0"), pad4 = n => String(n).padStart(4, "0");
+const allSkus = () => [...S.items.values(), ...S.sales.values()].map(x => x.sku).filter(Boolean);
+function nextLotNumber() { let m = 0; for (const c of [...[...S.lots.values()].map(l => l.code), ...allSkus()]) { const n = parseInt((/^L(\d+)/.exec(c || "") || [])[1], 10); if (n > m) m = n } return m + 1 }
+const lotCode = n => "L" + pad3(n);
+function nextSeq(prefix, taken = []) { let m = 0; for (const s of [...allSkus(), ...taken]) if (s.startsWith(prefix)) { const n = parseInt(s.slice(prefix.length), 10); if (n > m) m = n } return m + 1 }
+function makeSku(lotId, taken = []) {
+  const lot = lotId && S.lots.get(lotId);
+  if (lot?.code) { const p = lot.code + "-"; return p + pad3(nextSeq(p, taken)) }
+  return "S-" + pad4(nextSeq("S-", taken));
+}
+const skuTag = x => x?.sku ? `<span class="sku">${esc(x.sku)}</span>` : "";
+let db = null, downloads = null;
+
+/* ---------- money formatting ---------- */
+let fmtCache = {};
+function money(n, opts = {}) {
+  const cur = (S.settings.currency || "USD").toUpperCase();
+  const key = cur + (opts.sign ? "s" : "");
+  if (!fmtCache[key]) { try { fmtCache[key] = new Intl.NumberFormat(undefined, { style: "currency", currency: cur, signDisplay: opts.sign ? "exceptZero" : "auto" }) } catch { fmtCache[key] = new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", signDisplay: opts.sign ? "exceptZero" : "auto" }) } }
+  return fmtCache[key].format(n || 0);
+}
+const pct = n => (Number.isFinite(n) ? (n * 100).toFixed(1) : "0.0") + "%";
+const cls = n => n > 0.005 ? "pos" : n < -0.005 ? "neg" : "";
+
+/* ---------- calculations ---------- */
+function itemCalc(it) {
+  const fee = num(S.settings.estFeePct) / 100;
+  const qty = num(it.qty), cost = num(it.cost), price = num(it.price);
+  const netUnit = price * (1 - fee) - cost;
+  const age = daysSince(it.acquiredAt);
+  const market = it.market === "" || it.market == null ? null : num(it.market);
+  return { qty, cost, price, netUnit, netTotal: netUnit * qty, marginPct: price ? netUnit / price : 0, costTotal: cost * qty, listTotal: price * qty,
+    marketTotal: market == null ? null : market * qty, unreal: market == null ? null : (market - cost) * qty, age, aging: qty > 0 && age != null && age >= num(S.settings.agingDays), belowCost: qty > 0 && netUnit < 0 };
+}
+function saleCalc(s) {
+  const rev = num(s.unitPrice) * num(s.qty), cogs = num(s.unitCost) * num(s.qty), fees = num(s.fees), ship = num(s.shipping);
+  const profit = rev - cogs - fees - ship;
+  return { rev, cogs, fees, ship, profit, margin: rev ? profit / rev : 0 };
+}
+function sumSales(list) {
+  const t = { rev: 0, cogs: 0, fees: 0, ship: 0, profit: 0, units: 0, n: list.length };
+  for (const s of list) { const c = saleCalc(s); t.rev += c.rev; t.cogs += c.cogs; t.fees += c.fees; t.ship += c.ship; t.profit += c.profit; t.units += num(s.qty) }
+  t.margin = t.rev ? t.profit / t.rev : 0; return t;
+}
+function lotCalc(lot) {
+  const items = allItems().filter(i => i.lotId === lot.id), sales = [...S.sales.values()].filter(s => s.lotId === lot.id);
+  const fee = num(S.settings.estFeePct) / 100;
+  let stockU = 0, stockCost = 0, stockList = 0;
+  for (const i of items) { const q = num(i.qty); stockU += q; stockCost += q * num(i.cost); stockList += q * num(i.price) }
+  const t = sumSales(sales); let soldCost = 0; for (const s of sales) soldCost += num(s.unitCost) * num(s.qty);
+  const paid = num(lot.paid), net = t.rev - t.fees - t.ship, totalU = stockU + t.units, totalCost = stockCost + soldCost;
+  return { items, sales, cards: items.length, stockU, stockList, soldU: t.units, totalU, rev: t.rev, net, paid,
+    unitsPct: totalU ? t.units / totalU : 0, valuePct: totalCost ? soldCost / totalCost : 0, recovered: paid ? net / paid : (net > 0 ? 1 : 0),
+    pl: net - paid, potential: net + stockList * (1 - fee) - paid, done: totalU > 0 && stockU === 0 };
+}
+function progress(c) {
+  return `<div class="prog"><div class="bar" title="Units sold ${pct(c.unitsPct)} · value sold ${pct(c.valuePct)}"><i class="val" style="width:${(c.valuePct * 100).toFixed(1)}%"></i><i style="width:${(c.unitsPct * 100).toFixed(1)}%"></i></div><div class="t"><b>${pct(c.unitsPct)}</b> sold · ${c.soldU}/${c.totalU} units · ${pct(c.valuePct)} of value</div></div>`;
+}
+const allItems = () => [...S.items.values()];
+const allSales = () => [...S.sales.values()].sort((a, b) => (b.soldAt || "").localeCompare(a.soldAt || "") || (b.createdAt || 0) - (a.createdAt || 0));
+
+/* ---------- storage ---------- */
+const strip = o => { const { id, ...rest } = o; return rest };
+async function put(coll, id, body) {
+  if (S.mode === "db") await db.collection(coll).doc(id).set(body);
+  else { S[coll].set(id, { id, ...body }); render() }
+}
+async function remove(coll, id) {
+  if (S.mode === "db") await db.collection(coll).doc(id).delete();
+  else { S[coll].delete(id); render() }
+}
+function fail(e) { toast(e?.code === "quota_exceeded" ? "Storage is full. Delete old items or sales to make room." : e?.code === "invalid_argument" ? "You don't have permission to change this ledger." : "That didn't save. Check your connection and try again.") }
+
+/* ---------- toast ---------- */
+let toastT;
+function toast(msg) { let t = $(".toast"); if (!t) { t = document.createElement("div"); t.className = "toast"; t.setAttribute("role", "status"); document.body.appendChild(t) } t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 2600) }
+
+/* ---------- routing ---------- */
+const TABS = ["dashboard", "inventory", "lots", "sales"];
+const tab = () => TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "dashboard";
+window.addEventListener("hashchange", render);
+
+/* ---------- render ---------- */
+let drawQueued = 0;
+// Many db writes arrive in a burst (imports): redraw once per frame.
+function render() { if (!drawQueued) drawQueued = requestAnimationFrame(() => { drawQueued = 0; draw() }) }
+function draw() {
+  const t = tab();
+  $$("nav.tabs a").forEach(a => a.dataset.tab === t ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
+  renderBanners();
+  const v = $("#view");
+  if (S.mode === "loading" && !S.items.size) { v.innerHTML = `<div class="empty"><h3>Opening your ledger…</h3><p>${S.slow ? "Your data can't be reached yet. It will appear here as soon as the connection comes back." : "Loading inventory and sales."}</p></div>`; return }
+  if (t === "dashboard") v.innerHTML = viewDashboard();
+  else if (t === "inventory") v.innerHTML = viewInventory();
+  else if (t === "lots") v.innerHTML = viewLots();
+  else v.innerHTML = viewSales();
+  bindView();
+}
+
+function renderBanners() {
+  const b = [];
+  if (S.mode === "local") b.push(`<div class="banner"><span><b>Saving is off in this view.</b> Open the ledger from your Claude account to keep changes; anything you add here disappears when you close the page.</span></div>`);
+  else if (S.slow && S.mode === "db" && !(S.got.items && S.got.sales)) b.push(`<div class="banner"><span>Can't reach your saved data right now. What you see may be out of date.</span></div>`);
+  const noSku = allItems().filter(i => !i.sku).length;
+  if (noSku && S.mode !== "loading") b.push(`<div class="banner" style="background:var(--accent-soft);color:var(--accent)"><span><b>${noSku} item${noSku === 1 ? " has" : "s have"} no SKU yet.</b> Assign them now so every listing can be found by its code.</span><button type="button" id="btn-skus">Assign SKUs</button></div>`);
+  const ex = allItems().filter(i => i.example).length + [...S.sales.values()].filter(s => s.example).length + [...S.lots.values()].filter(l => l.example).length;
+  if (ex) b.push(`<div class="banner" style="background:var(--accent-soft);color:var(--accent)"><span><b>Showing example data</b> so you can see how the ledger works. Clear it when you're ready to add your own stock.</span><button type="button" id="btn-clear-ex">Clear examples</button></div>`);
+  $("#banners").innerHTML = b.join("");
+  const c = $("#btn-clear-ex"); if (c) c.onclick = () => confirmBox("Clear example data?", "This removes every lot, item and sale marked Example. Your own entries stay.", "Clear examples", clearExamples);
+  const k = $("#btn-skus"); if (k) k.onclick = assignMissingSkus;
+}
+
+/* ---------- dashboard ---------- */
+function kpi(l, v, d = "", vc = "") { return `<div class="kpi"><div class="l">${esc(l)}</div><div class="v ${vc}">${v}</div>${d ? `<div class="d">${d}</div>` : ""}</div>` }
+function monthLabel(mk) { const [y, m] = mk.split("-").map(Number); return new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" }) }
+function shiftMonth(mk, d) { const [y, m] = mk.split("-").map(Number); return monthKey(new Date(y, m - 1 + d, 1)) }
+
+function viewDashboard() {
+  const items = allItems(), sales = allSales();
+  if (!items.length && !sales.length) return `<div class="empty"><h3>Your ledger is empty</h3><p>Import a lot from a Collectr CSV, or add single items with what you paid and what you're asking. The dashboard fills in as soon as you record your first sale.</p><button class="primary" type="button" data-act="import">Import a lot from CSV</button> <button type="button" data-act="add">+ Add an item</button></div>`;
+  const today = dayKey(), yday = dayKey(new Date(Date.now() - 864e5));
+  const tS = sumSales(sales.filter(s => s.soldAt === today)), yS = sumSales(sales.filter(s => s.soldAt === yday));
+  const mS = sumSales(sales.filter(s => (s.soldAt || "").startsWith(S.month)));
+  const pmS = sumSales(sales.filter(s => (s.soldAt || "").startsWith(shiftMonth(S.month, -1))));
+  const delta = (a, b) => b ? `<span class="${cls(a - b)}">${a - b >= 0 ? "▲" : "▼"} ${money(Math.abs(a - b))}</span>` : "";
+
+  let inv = { units: 0, cost: 0, list: 0, net: 0, loss: 0, lossN: 0, aged: 0, agedN: 0, skus: 0, market: 0, unreal: 0, mN: 0 };
+  for (const it of items) { const c = itemCalc(it); if (c.qty <= 0) continue; inv.skus++; inv.units += c.qty; inv.cost += c.costTotal; inv.list += c.listTotal; inv.net += c.netTotal;
+    if (c.belowCost) { inv.loss += c.netTotal; inv.lossN++ } if (c.aging) { inv.aged += c.costTotal; inv.agedN++ } if (c.unreal != null) { inv.unreal += c.unreal; inv.mN++ } }
+
+  return `
+  <section class="block">
+    <div class="sec-head"><h2>Today</h2><span class="sub">${new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}</span><div class="right"><button class="sell" type="button" data-act="quicksell">Record a sale</button></div></div>
+    <div class="kpis">
+      ${kpi("Sales revenue", money(tS.rev), `vs yesterday ${delta(tS.rev, yS.rev) || money(yS.rev)}`)}
+      ${kpi("Realized profit", money(tS.profit, { sign: true }), `after cost, fees & shipping`, cls(tS.profit))}
+      ${kpi("Net margin", tS.rev ? pct(tS.margin) : "–", `${tS.n} sale${tS.n === 1 ? "" : "s"}`, cls(tS.profit))}
+      ${kpi("Units sold", String(tS.units), `fees paid ${money(tS.fees)}`)}
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="sec-head"><h2>Month</h2>
+      <div class="month-nav"><button class="ghost" type="button" data-month="-1" aria-label="Previous month">‹</button><span>${esc(monthLabel(S.month))}</span><button class="ghost" type="button" data-month="1" aria-label="Next month" ${S.month >= monthKey() ? "disabled" : ""}>›</button></div>
+    </div>
+    <div class="kpis">
+      ${kpi("Revenue", money(mS.rev), `last month ${money(pmS.rev)}`)}
+      ${kpi("Realized profit", money(mS.profit, { sign: true }), `last month ${money(pmS.profit, { sign: true })}`, cls(mS.profit))}
+      ${kpi("Net margin", mS.rev ? pct(mS.margin) : "–", `cost of goods ${money(mS.cogs)}`, cls(mS.profit))}
+      ${kpi("Sales / units", `${mS.n} / ${mS.units}`, `avg profit per sale ${mS.n ? money(mS.profit / mS.n) : "–"}`)}
+      ${kpi("Fees + shipping", money(mS.fees + mS.ship), mS.rev ? `${pct((mS.fees + mS.ship) / mS.rev)} of revenue` : "")}
+    </div>
+    <div class="panel" style="margin-top:12px">
+      <div class="eyebrow">Daily revenue and profit</div>
+      <div class="chart-wrap">${dailyChart(sales)}</div>
+      <div class="legend"><span><i style="background:var(--bar-rev)"></i>Revenue</span><span><i style="background:var(--accent)"></i>Profit</span><span><i style="background:var(--loss)"></i>Loss</span></div>
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="sec-head"><h2>Inventory on hand</h2><span class="sub">${inv.skus} listings · potential figures assume a ${esc(S.settings.estFeePct)}% selling fee</span></div>
+    <div class="kpis">
+      ${kpi("Units in stock", String(inv.units), `${inv.skus} listings`)}
+      ${kpi("Cash tied up (cost)", money(inv.cost), `list value ${money(inv.list)}`)}
+      ${kpi("Potential profit", money(inv.net, { sign: true }), inv.list ? `${pct(inv.net / inv.list)} net margin if all sells at list` : "", cls(inv.net))}
+      ${kpi("Potential loss", money(inv.loss, { sign: true }), `${inv.lossN} listing${inv.lossN === 1 ? "" : "s"} priced below cost`, inv.loss < 0 ? "neg" : "")}
+      ${kpi("Aging stock", money(inv.aged), `${inv.agedN} listing${inv.agedN === 1 ? "" : "s"} older than ${esc(S.settings.agingDays)} days`, inv.agedN ? "wrn" : "")}
+      ${inv.mN ? kpi("Unrealized vs market", money(inv.unreal, { sign: true }), `market minus cost, ${inv.mN} listing${inv.mN === 1 ? "" : "s"} with a market price`, cls(inv.unreal)) : ""}
+    </div>
+  </section>
+
+  <section class="block grid2">
+    <div class="panel"><div class="sec-head"><h2>Profit by game</h2><span class="sub">${esc(monthLabel(S.month))}</span></div>${byGame(sales.filter(s => (s.soldAt || "").startsWith(S.month)))}</div>
+    <div class="panel"><div class="sec-head"><h2>Needs attention</h2><span class="sub">loss risk and slow movers</span></div>${attention(items)}</div>
+  </section>
+
+  ${S.lots.size ? `<section class="block">
+    <div class="panel"><div class="sec-head"><h2>Lots in progress</h2><span class="sub">units sold, and how much of what you paid has come back</span><div class="right"><a href="#lots" class="btn ghost">All lots →</a></div></div>${lotsMini()}</div>
+  </section>` : ""}
+
+  <section class="block">
+    <div class="panel"><div class="sec-head"><h2>Recent sales</h2><div class="right"><a href="#sales" class="btn ghost">All sales →</a></div></div>${recentSales(sales.slice(0, 6))}</div>
+  </section>`;
+}
+
+function niceStep(raw) { const p = Math.pow(10, Math.floor(Math.log10(raw || 1))); const f = raw / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p }
+function dailyChart(sales) {
+  const [y, m] = S.month.split("-").map(Number); const days = new Date(y, m, 0).getDate();
+  const rev = Array(days).fill(0), prof = Array(days).fill(0);
+  for (const s of sales) if ((s.soldAt || "").startsWith(S.month)) { const d = Number(s.soldAt.slice(8, 10)) - 1; const c = saleCalc(s); rev[d] += c.rev; prof[d] += c.profit }
+  const W = 760, H = 230, L = 64, R = 10, T = 12, B = 26;
+  let max = Math.max(...rev, ...prof, 0), min = Math.min(...prof, 0);
+  if (max === 0 && min === 0) max = 100;
+  const step = niceStep((max - min) / 4); max = Math.ceil(max / step) * step; min = Math.floor(min / step) * step;
+  const yS = v => T + (H - T - B) * (1 - (v - min) / (max - min));
+  const bw = (W - L - R) / days, x = i => L + i * bw;
+  let g = "";
+  for (let v = min; v <= max + 1e-9; v += step) g += `<line x1="${L}" x2="${W - R}" y1="${yS(v)}" y2="${yS(v)}" stroke="var(--line)" stroke-width="${v === 0 ? 1.5 : 1}"/><text x="${L - 8}" y="${yS(v) + 4}" text-anchor="end" font-size="11" fill="var(--muted)" font-family="IBM Plex Mono, monospace">${esc(money(v).replace(/\.00$/, ""))}</text>`;
+  const today = S.month === monthKey() ? new Date().getDate() : -1;
+  for (let i = 0; i < days; i++) {
+    const tip = `${S.month}-${pad(i + 1)}: revenue ${money(rev[i])}, profit ${money(prof[i])}`;
+    if (rev[i]) g += `<rect x="${x(i) + bw * .12}" y="${yS(rev[i])}" width="${bw * .76}" height="${yS(0) - yS(rev[i])}" rx="2" fill="var(--bar-rev)"><title>${esc(tip)}</title></rect>`;
+    if (prof[i]) { const top = Math.min(yS(prof[i]), yS(0)), h = Math.abs(yS(prof[i]) - yS(0)); g += `<rect x="${x(i) + bw * .3}" y="${top}" width="${bw * .4}" height="${Math.max(h, 1)}" rx="1.5" fill="${prof[i] < 0 ? "var(--loss)" : "var(--accent)"}"><title>${esc(tip)}</title></rect>` }
+    const lab = i === 0 || (i + 1) % 5 === 0 || i === days - 1;
+    if (lab || i + 1 === today) g += `<text x="${x(i) + bw / 2}" y="${H - 8}" text-anchor="middle" font-size="11" fill="${i + 1 === today ? "var(--accent)" : "var(--muted)"}" font-weight="${i + 1 === today ? 700 : 400}" font-family="IBM Plex Mono, monospace">${i + 1}</text>`;
+  }
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Daily revenue and profit for ${esc(monthLabel(S.month))}">${g}</svg>`;
+}
+
+function byGame(sales) {
+  if (!sales.length) return `<div class="empty-note">No sales recorded this month yet.</div>`;
+  const m = new Map();
+  for (const s of sales) { const k = s.game || "Other"; const c = saleCalc(s); const o = m.get(k) || { rev: 0, profit: 0, n: 0 }; o.rev += c.rev; o.profit += c.profit; o.n += num(s.qty); m.set(k, o) }
+  const rows = [...m.entries()].sort((a, b) => b[1].profit - a[1].profit); const top = Math.max(...rows.map(r => Math.abs(r[1].profit)), 1);
+  return `<div class="hbars">${rows.map(([k, o]) => `<div class="hbar"><div class="row"><span>${esc(k)} <span class="hint">· ${o.n} units · ${money(o.rev)} revenue</span></span><b class="num ${cls(o.profit)}">${money(o.profit, { sign: true })}</b></div><div class="track"><div class="fill ${o.profit < 0 ? "neg" : ""}" style="width:${(Math.abs(o.profit) / top * 100).toFixed(1)}%"></div></div></div>`).join("")}</div>`;
+}
+
+function attention(items) {
+  const rows = [];
+  for (const it of items) { const c = itemCalc(it); if (c.qty <= 0) continue;
+    if (c.belowCost) rows.push({ it, c, w: 2, tag: `<span class="chip loss">Below cost</span>`, why: `${money(c.netTotal, { sign: true })} if sold at list` });
+    else if (c.aging) rows.push({ it, c, w: 1, tag: `<span class="chip warn">${c.age} days</span>`, why: `${money(c.costTotal)} tied up` });
+    else if (c.marginPct < 0.1) rows.push({ it, c, w: 0, tag: `<span class="chip">Thin margin</span>`, why: `${pct(c.marginPct)} net` }); }
+  rows.sort((a, b) => b.w - a.w || a.c.netTotal - b.c.netTotal);
+  if (!rows.length) return `<div class="empty-note">Nothing flagged. Every listing is priced above cost and younger than ${esc(S.settings.agingDays)} days.</div>`;
+  return `<div class="list">${rows.slice(0, 7).map(r => `<div class="li"><div class="main"><b>${esc(r.it.name)}</b><span class="meta">${skuTag(r.it)} ${esc(r.it.game || "")}${r.it.condition ? " · " + esc(r.it.condition) : ""} · cost ${money(r.c.cost)} / list ${money(r.c.price)} · ${r.why}</span></div>${r.tag}<button class="ghost" type="button" data-act="edit" data-id="${esc(r.it.id)}">Reprice</button></div>`).join("")}</div>`;
+}
+
+function lotsMini() {
+  const rows = [...S.lots.values()].map(l => ({ l, c: lotCalc(l) })).filter(r => !r.c.done).sort((a, b) => (b.l.createdAt || 0) - (a.l.createdAt || 0)).slice(0, 6);
+  if (!rows.length) return `<div class="empty-note">Every lot is sold out.</div>`;
+  return `<div class="list">${rows.map(({ l, c }) => `<div class="li" style="flex-wrap:wrap"><div class="main" style="min-width:180px"><b>${esc(l.name)}</b><span class="meta"><span class="sku">${esc(l.code)}</span> paid ${money(c.paid)} · back ${money(c.net)} · <span class="${c.recovered >= 1 ? "pos" : ""}">${pct(c.recovered)} recovered</span></span></div><div style="flex:1 1 220px">${progress(c)}</div></div>`).join("")}</div>`;
+}
+
+function recentSales(list) {
+  if (!list.length) return `<div class="empty-note">No sales yet. Use <b>Sell</b> on any inventory row to record one.</div>`;
+  return `<div class="list">${list.map(s => { const c = saleCalc(s); return `<div class="li"><div class="main"><b>${esc(s.name)}</b><span class="meta">${skuTag(s)} ${esc(s.soldAt)} ·${esc(s.channel)} · ${num(s.qty)} × ${money(s.unitPrice)}</span></div><span class="num ${cls(c.profit)}">${money(c.profit, { sign: true })}</span></div>` }).join("")}</div>`;
+}
+
+/* ---------- inventory ---------- */
+function viewInventory() {
+  const items = allItems();
+  if (!items.length) return `<div class="empty"><h3>No items yet</h3><p>Import a lot from a Collectr CSV, or add single cards and sealed product with their cost and list price. You'll see the margin on every listing and can mark items sold from here.</p><button class="primary" type="button" data-act="import">Import a lot from CSV</button> <button type="button" data-act="add">+ Add an item</button></div>`;
+  const lots = [...S.lots.values()].sort((a, b) => (b.code || "").localeCompare(a.code || ""));
+  const games = [...new Set(items.map(i => i.game).filter(Boolean))].sort();
+  const q = S.q.trim().toLowerCase();
+  let rows = items.map(it => ({ it, c: itemCalc(it) })).filter(({ it, c }) => {
+    if (q && !`${it.sku} ${it.name} ${it.set} ${it.game} ${it.condition} ${it.notes} ${it.source}`.toLowerCase().includes(q)) return false;
+    if (S.game && it.game !== S.game) return false;
+    if (S.lot && (S.lot === "none" ? it.lotId : it.lotId !== S.lot)) return false;
+    if (S.status === "stock") return c.qty > 0;
+    if (S.status === "sold") return c.qty <= 0;
+    if (S.status === "below") return c.belowCost;
+    if (S.status === "aging") return c.aging;
+    return true;
+  });
+  const sorters = { new: (a, b) => (b.it.addedAt || 0) - (a.it.addedAt || 0), name: (a, b) => (a.it.name || "").localeCompare(b.it.name || ""), margin: (a, b) => b.c.marginPct - a.c.marginPct,
+    marginAsc: (a, b) => a.c.marginPct - b.c.marginPct, profit: (a, b) => b.c.netTotal - a.c.netTotal, value: (a, b) => b.c.costTotal - a.c.costTotal, age: (a, b) => (b.c.age ?? -1) - (a.c.age ?? -1) };
+  rows.sort(sorters[S.sort] || sorters.new);
+  const tot = rows.reduce((t, { c }) => (t.u += c.qty, t.cost += c.costTotal, t.list += c.listTotal, t.net += c.netTotal, t), { u: 0, cost: 0, list: 0, net: 0 });
+  const opt = (v, l, cur) => `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(l)}</option>`;
+  return `
+  <div class="filters">
+    <input type="search" id="inv-q" placeholder="Search SKU, name, set, condition…" value="${esc(S.q)}" aria-label="Search inventory">
+    <select id="inv-lot" aria-label="Lot">${opt("", "All lots", S.lot)}${opt("none", "Single purchases (S-)", S.lot)}${lots.map(l => opt(l.id, `${l.code} · ${l.name}`, S.lot)).join("")}</select>
+    <select id="inv-game" aria-label="Game">${opt("", "All games", S.game)}${games.map(g => opt(g, g, S.game)).join("")}</select>
+    <select id="inv-status" aria-label="Show">${opt("stock", "In stock", S.status)}${opt("sold", "Sold out", S.status)}${opt("below", "Priced below cost", S.status)}${opt("aging", "Aging stock", S.status)}${opt("all", "Everything", S.status)}</select>
+    <select id="inv-sort" aria-label="Sort">${opt("new", "Newest first", S.sort)}${opt("name", "Name A–Z", S.sort)}${opt("profit", "Biggest potential profit", S.sort)}${opt("margin", "Highest margin %", S.sort)}${opt("marginAsc", "Lowest margin %", S.sort)}${opt("value", "Most cash tied up", S.sort)}${opt("age", "Oldest first", S.sort)}</select>
+    ${downloads ? `<button type="button" data-act="export-inv">Export CSV</button>` : ""}
+  </div>
+  <div class="totals"><span>${rows.length} listing${rows.length === 1 ? "" : "s"}</span><span>Units <b>${tot.u}</b></span><span>Cost <b>${money(tot.cost)}</b></span><span>List value <b>${money(tot.list)}</b></span><span>Potential profit <b class="${cls(tot.net)}">${money(tot.net, { sign: true })}</b></span></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Item</th><th class="n">Qty</th><th class="n">Cost</th><th class="n">List</th><th class="n">Market</th><th class="n">Est. net / unit</th><th class="n">Margin</th><th class="n">Age</th><th></th></tr></thead>
+    <tbody>${rows.length ? rows.map(({ it, c }) => `
+      <tr class="${c.qty <= 0 ? "soldout" : ""}">
+        <td><div class="nm">${esc(it.name)}</div><div class="sub">${skuTag(it)}${[it.game, it.set, it.category].filter(Boolean).map(esc).join(" · ")}${it.condition ? `<span class="chip">${esc(it.condition)}</span>` : ""}${c.qty <= 0 ? `<span class="chip acc">Sold out</span>` : ""}${c.belowCost ? `<span class="chip loss">Below cost</span>` : ""}${c.aging ? `<span class="chip warn">Aging</span>` : ""}${it.example ? `<span class="chip">Example</span>` : ""}</div></td>
+        <td class="n">${c.qty}${num(it.soldUnits) ? `<div class="hint">${num(it.soldUnits)} sold</div>` : ""}</td>
+        <td class="n">${money(c.cost)}</td>
+        <td class="n">${money(c.price)}</td>
+        <td class="n">${it.market === "" || it.market == null ? `<span class="hint">–</span>` : money(num(it.market))}</td>
+        <td class="n ${cls(c.netUnit)}">${money(c.netUnit, { sign: true })}</td>
+        <td class="n ${cls(c.netUnit)}">${pct(c.marginPct)}</td>
+        <td class="n">${c.age == null ? "–" : c.age + "d"}</td>
+        <td class="act">${c.qty > 0 ? `<button class="sell" type="button" data-act="sell" data-id="${esc(it.id)}">Sell</button> ` : ""}<button class="ghost" type="button" data-act="edit" data-id="${esc(it.id)}">Edit</button></td>
+      </tr>`).join("") : `<tr><td colspan="9" class="empty-note" style="text-align:center">No items match these filters.</td></tr>`}</tbody>
+  </table></div>
+  <p class="hint">Est. net subtracts a ${esc(S.settings.estFeePct)}% selling fee from the list price, then the cost. Change the fee in Settings.</p>`;
+}
+
+/* ---------- lots ---------- */
+function viewLots() {
+  const all = [...S.lots.values()];
+  if (!all.length) return `<div class="empty"><h3>No lots yet</h3><p>A lot is a group of cards you bought together for one price. Import one from a Collectr CSV and the price you paid is spread across the cards, so every SKU gets a cost and you can follow how much of the lot has sold.</p><button class="primary" type="button" data-act="import">Import a lot from CSV</button> <button type="button" data-act="newlot">Create an empty lot</button></div>`;
+  const q = S.lq.trim().toLowerCase();
+  const rows = all.map(l => ({ l, c: lotCalc(l) })).filter(({ l, c }) => (!q || `${l.code} ${l.name} ${l.source}`.toLowerCase().includes(q)) && (S.lstatus === "all" || (S.lstatus === "open" ? !c.done : c.done)))
+    .sort((a, b) => (b.l.code || "").localeCompare(a.l.code || ""));
+  const t = rows.reduce((t, { c }) => (t.paid += c.paid, t.net += c.net, t.pl += c.pl, t.list += c.stockList, t), { paid: 0, net: 0, pl: 0, list: 0 });
+  const opt = (v, l, cur) => `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(l)}</option>`;
+  return `
+  <div class="filters">
+    <input type="search" id="lot-q" placeholder="Search lot code, name, seller…" value="${esc(S.lq)}" aria-label="Search lots">
+    <select id="lot-status" aria-label="Show">${opt("open", "Still selling", S.lstatus)}${opt("done", "Sold out", S.lstatus)}${opt("all", "All lots", S.lstatus)}</select>
+    <button type="button" data-act="newlot">New empty lot</button>
+    <button type="button" class="primary" data-act="import">Import CSV</button>
+  </div>
+  <div class="totals"><span>${rows.length} lot${rows.length === 1 ? "" : "s"}</span><span>Paid <b>${money(t.paid)}</b></span><span>Back so far <b>${money(t.net)}</b></span><span>P&amp;L to date <b class="${cls(t.pl)}">${money(t.pl, { sign: true })}</b></span><span>Left at list <b>${money(t.list)}</b></span></div>
+  ${rows.length ? `<div class="lot-grid">${rows.map(({ l, c }) => `<div class="panel lot-card">
+    <div class="top"><span class="sku">${esc(l.code)}</span>${c.recovered >= 1 ? `<span class="chip gain">Paid off</span>` : `<span class="hint">${pct(c.recovered)} recovered</span>`}</div>
+    <div><div class="nm">${esc(l.name)}</div><div class="hint">${esc(l.acquiredAt || "")}${l.source ? " · " + esc(l.source) : ""} · ${c.cards} listing${c.cards === 1 ? "" : "s"}${l.example ? ` <span class="chip">Example</span>` : ""}</div></div>
+    ${progress(c)}
+    <div class="lot-stats">
+      <div><span>Paid</span><b>${money(c.paid)}</b></div>
+      <div><span>Back so far (after fees)</span><b>${money(c.net)}</b></div>
+      <div><span>P&amp;L to date</span><b class="${cls(c.pl)}">${money(c.pl, { sign: true })}</b></div>
+      <div><span>${c.stockU ? "If rest sells at list" : "Final"}</span><b class="${cls(c.potential)}">${c.stockU ? money(c.potential, { sign: true }) : money(c.pl, { sign: true })}</b></div>
+      <div><span>In stock</span><b>${c.stockU} units</b></div>
+      <div><span>Left at list</span><b>${money(c.stockList)}</b></div>
+    </div>
+    <div class="acts"><button type="button" data-act="viewlot" data-id="${esc(l.id)}">Items</button><button type="button" data-act="editlot" data-id="${esc(l.id)}">Edit</button></div>
+  </div>`).join("")}</div>` : `<div class="empty-note" style="text-align:center">No lots match.</div>`}
+  <p class="hint">The dark bar is units sold; the pale bar behind it is the share of the lot's cost that has sold. "Recovered" is money back after fees and shipping, divided by what you paid.</p>`;
+}
+
+/* ---------- sales ---------- */
+function viewSales() {
+  const all = allSales();
+  if (!all.length) return `<div class="empty"><h3>No sales recorded</h3><p>Go to Inventory and press <b>Sell</b> on an item. The sale is logged here with its revenue, fees, cost and realized profit.</p><a class="btn primary" href="#inventory">Open inventory</a></div>`;
+  const months = [...new Set(all.map(s => (s.soldAt || "").slice(0, 7)))].filter(Boolean).sort().reverse();
+  const q = S.sq.trim().toLowerCase();
+  const list = all.filter(s => (!S.smonth || (s.soldAt || "").startsWith(S.smonth)) && (!q || `${s.sku} ${s.name} ${s.game} ${s.channel}`.toLowerCase().includes(q)));
+  const t = sumSales(list);
+  return `
+  <div class="filters">
+    <input type="search" id="sal-q" placeholder="Search SKU, card, game, channel…" value="${esc(S.sq)}" aria-label="Search sales">
+    <select id="sal-month" aria-label="Month"><option value="">All months</option>${months.map(m => `<option value="${esc(m)}" ${m === S.smonth ? "selected" : ""}>${esc(monthLabel(m))}</option>`).join("")}</select>
+    ${downloads ? `<button type="button" data-act="export-sales">Export CSV</button>` : ""}
+  </div>
+  <div class="totals"><span>${t.n} sale${t.n === 1 ? "" : "s"}</span><span>Revenue <b>${money(t.rev)}</b></span><span>Cost <b>${money(t.cogs)}</b></span><span>Fees + shipping <b>${money(t.fees + t.ship)}</b></span><span>Profit <b class="${cls(t.profit)}">${money(t.profit, { sign: true })}</b></span><span>Margin <b class="${cls(t.profit)}">${pct(t.margin)}</b></span></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Date</th><th>Item</th><th>Channel</th><th class="n">Qty</th><th class="n">Revenue</th><th class="n">Cost</th><th class="n">Fees + ship</th><th class="n">Profit</th><th class="n">Margin</th><th></th></tr></thead>
+    <tbody>${list.map(s => { const c = saleCalc(s); return `<tr>
+      <td class="num">${esc(s.soldAt)}</td>
+      <td><div class="nm">${esc(s.name)}</div><div class="sub">${skuTag(s)}${esc(s.game || "")}${s.condition ? `<span class="chip">${esc(s.condition)}</span>` : ""}${s.example ? `<span class="chip">Example</span>` : ""}</div></td>
+      <td>${esc(s.channel)}</td>
+      <td class="n">${num(s.qty)}</td>
+      <td class="n">${money(c.rev)}</td>
+      <td class="n">${money(c.cogs)}</td>
+      <td class="n">${money(c.fees + c.ship)}</td>
+      <td class="n ${cls(c.profit)}">${money(c.profit, { sign: true })}</td>
+      <td class="n ${cls(c.profit)}">${pct(c.margin)}</td>
+      <td class="act"><button class="ghost" type="button" data-act="undo" data-id="${esc(s.id)}" title="Delete this sale and put the units back in stock">Undo</button></td>
+    </tr>` }).join("")}</tbody>
+  </table></div>`;
+}
+
+/* ---------- view bindings ---------- */
+function bindView() {
+  const v = $("#view");
+  v.onclick = e => {
+    const b = e.target.closest("[data-act],[data-month]"); if (!b) return;
+    if (b.dataset.month) { S.month = shiftMonth(S.month, Number(b.dataset.month)); render(); return }
+    const id = b.dataset.id, a = b.dataset.act;
+    if (a === "add") openItem();
+    else if (a === "import") openImport();
+    else if (a === "newlot") openLot();
+    else if (a === "editlot") openLot(S.lots.get(id));
+    else if (a === "viewlot") { S.lot = id; S.status = "all"; S.q = ""; location.hash = "#inventory" }
+    else if (a === "edit") openItem(S.items.get(id));
+    else if (a === "sell") openSell(S.items.get(id));
+    else if (a === "quicksell") { location.hash = "#inventory"; S.status = "stock"; toast("Press Sell on the item you sold") }
+    else if (a === "undo") { const s = S.sales.get(id); confirmBox("Undo this sale?", `Deletes the sale of ${s.qty} × ${s.name} and puts ${s.qty === 1 ? "the unit" : "the units"} back in stock.`, "Undo sale", () => undoSale(s)) }
+    else if (a === "export-inv") exportInv();
+    else if (a === "export-sales") exportSales();
+  };
+  const bindInput = (sel, key, ev = "input") => { const el = $(sel); if (el) el.addEventListener(ev, () => { S[key] = el.value; const pos = el.selectionStart; draw(); const n = $(sel); if (n && ev === "input") { n.focus(); try { n.setSelectionRange(pos, pos) } catch {} } }) };
+  bindInput("#inv-q", "q"); bindInput("#inv-game", "game", "change"); bindInput("#inv-status", "status", "change"); bindInput("#inv-sort", "sort", "change");
+  bindInput("#sal-q", "sq"); bindInput("#sal-month", "smonth", "change");
+  bindInput("#inv-lot", "lot", "change"); bindInput("#lot-q", "lq"); bindInput("#lot-status", "lstatus", "change");
+}
+
+/* ---------- dialogs ---------- */
+$$("dialog [data-close]").forEach(b => b.onclick = () => b.closest("dialog").close());
+$("#btn-add").onclick = () => openItem();
+$("#btn-import").onclick = openImport;
+$("#btn-settings").onclick = openSettings;
+
+let editing = null;
+const F = id => $("#f-" + id);
+function openItem(it) {
+  editing = it || null;
+  $("#item-title").textContent = it ? "Edit item" : "Add item";
+  $("#item-save").textContent = it ? "Save changes" : "Add to inventory";
+  $("#item-delete").hidden = !it;
+  $("#item-sku").hidden = !it?.sku; $("#item-sku").textContent = it?.sku || "";
+  const lots = [...S.lots.values()].sort((a, b) => (b.code || "").localeCompare(a.code || ""));
+  F("lot").innerHTML = `<option value="">No lot · single purchase (S- SKU)</option>` + lots.map(l => `<option value="${esc(l.id)}">${esc(l.code)} · ${esc(l.name)}</option>`).join("");
+  F("lot").value = it ? (it.lotId || "") : (S.lot && S.lot !== "none" ? S.lot : "");
+  F("name").value = it?.name || ""; F("game").value = it?.game || ""; F("set").value = it?.set || ""; F("cat").value = it?.category || "Single";
+  F("cond").value = it?.condition || ""; F("qty").value = it ? num(it.qty) : 1; F("cost").value = it?.cost ?? ""; F("price").value = it?.price ?? "";
+  F("market").value = it?.market ?? ""; F("date").value = it?.acquiredAt || dayKey(); F("source").value = it?.source || ""; F("notes").value = it?.notes || "";
+  itemPreview(); $("#dlg-item").showModal(); F("name").focus();
+}
+function itemPreview() {
+  const c = itemCalc({ qty: F("qty").value, cost: F("cost").value, price: F("price").value, market: F("market").value });
+  $("#item-preview").innerHTML = `<div><span>Est. net / unit</span><b class="${cls(c.netUnit)}">${money(c.netUnit, { sign: true })}</b></div><div><span>Margin</span><b class="${cls(c.netUnit)}">${pct(c.marginPct)}</b></div><div><span>Cost total</span><b>${money(c.costTotal)}</b></div><div><span>Potential profit</span><b class="${cls(c.netTotal)}">${money(c.netTotal, { sign: true })}</b></div>`;
+}
+["qty", "cost", "price", "market"].forEach(k => F(k).addEventListener("input", itemPreview));
+$("#form-item").addEventListener("submit", async e => {
+  e.preventDefault();
+  const base = editing && (S.items.get(editing.id) || editing), formQty = Math.max(0, Math.round(num(F("qty").value)));
+  const body = { ...(base ? strip(base) : { addedAt: Date.now(), soldUnits: 0 }),
+    name: F("name").value.trim(), game: F("game").value.trim(), set: F("set").value.trim(), category: F("cat").value, condition: F("cond").value.trim(),
+    qty: base && formQty === num(editing.qty) ? num(base.qty) : formQty, cost: num(F("cost").value), price: num(F("price").value),
+    market: F("market").value === "" ? "" : num(F("market").value), acquiredAt: F("date").value || dayKey(), source: F("source").value.trim(), notes: F("notes").value.trim() };
+  if (!body.name) return;
+  body.lotId = F("lot").value || "";
+  if (!editing || !editing.sku || (editing.lotId || "") !== body.lotId) body.sku = makeSku(body.lotId);
+  const id = editing?.id || newId("i");
+  $("#dlg-item").close();
+  try { await put("items", id, body); toast(editing ? `Item updated · ${body.sku}` : `Added to inventory as ${body.sku}`) } catch (err) { fail(err) }
+});
+$("#item-delete").onclick = () => { const it = editing; $("#dlg-item").close(); confirmBox("Delete this item?", `${it.name} will be removed from inventory. Sales already recorded for it stay in your sales history.`, "Delete item", async () => { try { await remove("items", it.id); toast("Item deleted") } catch (e) { fail(e) } }) };
+
+let selling = null, feeTouched = false;
+function openSell(it) {
+  if (!it) return; selling = it; feeTouched = false;
+  $("#sell-item-label").textContent = `${it.sku ? it.sku + " · " : ""}${it.name}${it.condition ? " · " + it.condition : ""} — ${num(it.qty)} in stock, cost ${money(num(it.cost))} each`;
+  $("#s-channel").innerHTML = CHANNELS.map(c => `<option>${esc(c)}</option>`).join("");
+  $("#s-channel").value = S.lastChannel || CHANNELS[0];
+  $("#s-qty").value = 1; $("#s-qty").max = num(it.qty); $("#s-price").value = num(it.price); $("#s-date").value = dayKey(); $("#s-ship").value = 0;
+  autoFee(); sellPreview(); $("#dlg-sell").showModal(); $("#s-price").focus();
+}
+function feePct() { const v = S.settings.fees?.[$("#s-channel").value]; return v == null ? 0 : num(v) }
+function autoFee() { if (feeTouched) return; const gross = num($("#s-qty").value) * num($("#s-price").value); $("#s-fees").value = (gross * feePct() / 100).toFixed(2); $("#sell-fee-hint").textContent = `Fee pre-filled at ${feePct()}% for ${$("#s-channel").value}. Type over it to use the exact amount.` }
+function sellPreview() {
+  const s = { qty: $("#s-qty").value, unitPrice: $("#s-price").value, unitCost: selling?.cost, fees: $("#s-fees").value, shipping: $("#s-ship").value }; const c = saleCalc(s);
+  $("#sell-preview").innerHTML = `<div><span>Revenue</span><b>${money(c.rev)}</b></div><div><span>Cost of goods</span><b>${money(c.cogs)}</b></div><div><span>Profit</span><b class="${cls(c.profit)}">${money(c.profit, { sign: true })}</b></div><div><span>Margin</span><b class="${cls(c.profit)}">${pct(c.margin)}</b></div>`;
+}
+["s-qty", "s-price", "s-channel"].forEach(id => $("#" + id).addEventListener(id === "s-channel" ? "change" : "input", () => { if (id === "s-channel") feeTouched = false; autoFee(); sellPreview() }));
+$("#s-fees").addEventListener("input", () => { feeTouched = true; sellPreview() });
+$("#s-ship").addEventListener("input", sellPreview);
+$("#form-sell").addEventListener("submit", async e => {
+  e.preventDefault();
+  const it = S.items.get(selling.id); const qty = Math.round(num($("#s-qty").value));
+  if (!it) { $("#dlg-sell").close(); toast("This item was deleted."); return }
+  if (qty < 1 || qty > num(it.qty)) { toast(`You have ${num(it.qty)} in stock. Enter 1 to ${num(it.qty)} units.`); return }
+  S.lastChannel = $("#s-channel").value;
+  const sale = { itemId: it.id, sku: it.sku || "", lotId: it.lotId || "", name: it.name, game: it.game || "", condition: it.condition || "", category: it.category || "", qty, unitCost: num(it.cost), unitPrice: num($("#s-price").value),
+    fees: num($("#s-fees").value), shipping: num($("#s-ship").value), channel: $("#s-channel").value, soldAt: $("#s-date").value || dayKey(), createdAt: Date.now() };
+  if (it.example) sale.example = true;
+  $("#dlg-sell").close();
+  try {
+    const saleId = newId("s");
+    await put("sales", saleId, sale);
+    try { await put("items", it.id, { ...strip(it), qty: num(it.qty) - qty, soldUnits: num(it.soldUnits) + qty }) }
+    catch (err) { await remove("sales", saleId).catch(() => {}); throw err }
+    const p = saleCalc(sale).profit; toast(`Sale recorded · ${money(p, { sign: true })} profit`);
+  } catch (err) { fail(err) }
+});
+
+async function undoSale(s) {
+  try {
+    const it = S.items.get(s.itemId);
+    if (it) await put("items", it.id, { ...strip(it), qty: num(it.qty) + num(s.qty), soldUnits: Math.max(0, num(it.soldUnits) - num(s.qty)) });
+    try { await remove("sales", s.id) } catch (err) { if (it) await put("items", it.id, strip(it)).catch(() => {}); throw err }
+    toast(it ? "Sale undone, units back in stock" : "Sale deleted");
+  } catch (e) { fail(e) }
+}
+
+let confirmAction = null;
+function confirmBox(title, body, yes, fn) { $("#c-title").textContent = title; $("#c-body").textContent = body; $("#c-yes").textContent = yes; confirmAction = fn; $("#dlg-confirm").showModal() }
+$("#form-confirm").addEventListener("submit", e => { e.preventDefault(); $("#dlg-confirm").close(); const f = confirmAction; confirmAction = null; f && f() });
+
+async function clearExamples() {
+  try {
+    for (const s of [...S.sales.values()].filter(s => s.example)) await remove("sales", s.id);
+    for (const i of allItems().filter(i => i.example)) await remove("items", i.id);
+    for (const l of [...S.lots.values()].filter(l => l.example)) await remove("lots", l.id);
+    if (S.lot && !S.lots.has(S.lot)) S.lot = "";
+    toast("Example data cleared");
+  } catch (e) { fail(e) }
+}
+
+function openSettings() {
+  $("#g-cur").value = S.settings.currency || "USD"; $("#g-age").value = S.settings.agingDays; $("#g-estfee").value = S.settings.estFeePct;
+  $("#g-fees").innerHTML = CHANNELS.map((c, i) => `<div class="field"><label for="g-fee-${i}">${esc(c)}</label><input id="g-fee-${i}" type="number" min="0" max="100" step="0.01" value="${esc(S.settings.fees?.[c] ?? 0)}"></div>`).join("");
+  $("#dlg-settings").showModal();
+}
+$("#form-settings").addEventListener("submit", async e => {
+  e.preventDefault();
+  let cur = $("#g-cur").value.trim().toUpperCase() || "USD"; try { new Intl.NumberFormat(undefined, { style: "currency", currency: cur }) } catch { toast(`${cur} isn't a currency code. Use one like USD, EUR, GBP or CAD.`); return }
+  const fees = {}; CHANNELS.forEach((c, i) => fees[c] = num($("#g-fee-" + i).value));
+  const next = { currency: cur, agingDays: Math.max(1, Math.round(num($("#g-age").value)) || 90), estFeePct: num($("#g-estfee").value), fees };
+  $("#dlg-settings").close(); fmtCache = {};
+  try { if (S.mode === "db") await db.doc("settings/main").set(next); else { S.settings = next; render() } toast("Settings saved") } catch (err) { fail(err) }
+});
+
+/* ---------- lots: create / edit ---------- */
+let editingLot = null;
+function openLot(l) {
+  editingLot = l || null;
+  $("#lot-title").textContent = l ? "Edit lot" : "New lot";
+  $("#lot-code").textContent = l ? l.code : lotCode(nextLotNumber());
+  $("#l-name").value = l?.name || ""; $("#l-paid").value = l?.paid ?? ""; $("#l-date").value = l?.acquiredAt || dayKey(); $("#l-source").value = l?.source || ""; $("#l-notes").value = l?.notes || "";
+  $("#lot-delete").hidden = !l;
+  $("#dlg-lot").showModal(); $("#l-name").focus();
+}
+$("#form-lot").addEventListener("submit", async e => {
+  e.preventDefault();
+  const l = editingLot;
+  const body = { ...(l ? strip(l) : { code: lotCode(nextLotNumber()), createdAt: Date.now() }), name: $("#l-name").value.trim(), paid: num($("#l-paid").value), acquiredAt: $("#l-date").value || dayKey(), source: $("#l-source").value.trim(), notes: $("#l-notes").value.trim() };
+  if (!body.name) return;
+  $("#dlg-lot").close();
+  try { await put("lots", l?.id || newId("l"), body); toast(l ? "Lot updated" : `Lot ${body.code} created. Add items to it from the item form.`) } catch (err) { fail(err) }
+});
+$("#lot-delete").onclick = () => {
+  const l = editingLot; const n = allItems().filter(i => i.lotId === l.id).length; $("#dlg-lot").close();
+  if (n) { toast(`${l.code} still has ${n} item${n === 1 ? "" : "s"}. Delete or move them first.`); return }
+  confirmBox(`Delete lot ${l.code}?`, `${l.name} will be removed. Sales already recorded stay in your sales history.`, "Delete lot", async () => { try { await remove("lots", l.id); if (S.lot === l.id) S.lot = ""; toast("Lot deleted") } catch (e) { fail(e) } });
+};
+
+async function assignMissingSkus() {
+  const list = allItems().filter(i => !i.sku).sort((a, b) => (a.addedAt || 0) - (b.addedAt || 0));
+  const taken = [];
+  try {
+    for (const it of list) { const sku = makeSku(it.lotId, taken); taken.push(sku); await put("items", it.id, { ...strip(it), sku }) }
+    toast(`${list.length} SKU${list.length === 1 ? "" : "s"} assigned`);
+  } catch (e) { fail(e) }
+}
+
+/* ---------- CSV import (Collectr and others) ---------- */
+function parseCSV(text) {
+  text = text.replace(/^﻿/, "");
+  const first = text.split(/\r?\n/)[0] || "";
+  const count = ch => first.split(ch).length - 1;
+  const delim = count("\t") > count(",") && count("\t") > count(";") ? "\t" : count(";") > count(",") ? ";" : ",";
+  const rows = []; let row = [], f = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++ } else q = false } else f += c }
+    else if (c === '"') q = true;
+    else if (c === delim) { row.push(f); f = "" }
+    else if (c === "\n" || c === "\r") { if (c === "\r" && text[i + 1] === "\n") i++; row.push(f); rows.push(row); row = []; f = "" }
+    else f += c;
+  }
+  if (f !== "" || row.length) { row.push(f); rows.push(row) }
+  return rows.filter(r => r.some(x => x.trim() !== ""));
+}
+const money2 = v => { const s = String(v ?? "").trim(); if (!s) return null; const n = parseFloat(s.replace(/[^0-9.\-]/g, "")); return Number.isFinite(n) ? n : null };
+const r2 = n => Math.round(n * 100) / 100;
+const IMPORT_FIELDS = [
+  ["name", "Card / product name", ["product name", "card name", "name", "title", "product"]],
+  ["portfolio", "Portfolio / collection", ["portfolio name", "portfolio", "collection name", "collection", "binder", "folder"]],
+  ["game", "Game", ["category", "game", "tcg", "category name"]],
+  ["set", "Set", ["set", "set name", "expansion", "edition"]],
+  ["number", "Card number", ["card number", "number", "collector number", "card #", "no."]],
+  ["rarity", "Rarity", ["rarity"]],
+  ["variant", "Variant / printing", ["variance", "variant", "printing", "finish", "foil"]],
+  ["condition", "Condition", ["card condition", "condition"]],
+  ["grade", "Grade", ["grade", "graded", "grading"]],
+  ["qty", "Quantity", ["quantity", "qty", "count", "amount"]],
+  ["market", "Market price", ["market price", "market value", "market", "current price"]],
+  ["cost", "Cost paid (per card)", ["average cost paid", "avg cost paid", "cost paid", "purchase price", "price paid", "cost"]],
+  ["notes", "Notes", ["notes", "note", "comments"]],
+];
+const GAME_NAMES = [[/pok[eé]mon/i, "Pokémon"], [/magic|mtg/i, "Magic: The Gathering"], [/yu-?gi-?oh/i, "Yu-Gi-Oh!"], [/one ?piece/i, "One Piece"], [/lorcana/i, "Disney Lorcana"], [/flesh/i, "Flesh and Blood"], [/digimon/i, "Digimon"], [/dragon ?ball/i, "Dragon Ball Super"], [/star ?wars/i, "Star Wars: Unlimited"]];
+const normGame = g => { for (const [re, n] of GAME_NAMES) if (re.test(g)) return n; return g };
+const SEALED_RE = /\b(booster|box|elite trainer|etb|bundle|pack|tin|blister|collection box|deck|case|display)\b/i;
+
+const IMP = { headers: [], rows: [], map: {}, mode: "one", lotName: "", paid: {}, alloc: "market", listPct: 100, date: dayKey(), source: "", busy: false };
+function guessMap(headers) {
+  const h = headers.map(x => x.trim().toLowerCase().replace(/\s*\(.*?\)\s*/g, " ").replace(/\s+/g, " ").trim());
+  const map = {}, used = new Set();
+  for (const pass of ["eq", "starts", "has"]) for (const [k, , syn] of IMPORT_FIELDS) {
+    if (map[k] != null) continue;
+    for (const s of syn) { const i = h.findIndex((x, j) => !used.has(j) && (pass === "eq" ? x === s : pass === "starts" ? x.startsWith(s) : x.includes(s))); if (i >= 0) { map[k] = i; used.add(i); break } }
+  }
+  return map;
+}
+function openImport() {
+  Object.assign(IMP, { run: null, headers: [], rows: [], map: {}, mode: "one", lotName: "", paid: {}, alloc: "market", listPct: 100, date: dayKey(), source: "", busy: false });
+  $("#imp-file").value = ""; $("#imp-paste").value = ""; $("#imp-body").innerHTML = ""; $("#imp-status").textContent = ""; $("#imp-go").disabled = true; $("#imp-go").textContent = "Import";
+  $("#dlg-import").showModal();
+}
+function loadCsvText(text, fileName = "") {
+  const rows = parseCSV(text);
+  if (rows.length < 2) { $("#imp-status").textContent = "That file has no rows to import. Check it's a CSV export with a header row."; return }
+  IMP.run = null; IMP.headers = rows[0].map(h => h.trim()); IMP.rows = rows.slice(1); IMP.map = guessMap(IMP.headers);
+  IMP.lotName = fileName.replace(/\.(csv|txt)$/i, "").replace(/[_-]+/g, " ").trim() || `Lot bought ${dayKey()}`;
+  if (IMP.map.portfolio != null && new Set(IMP.rows.map(r => (r[IMP.map.portfolio] || "").trim())).size > 1) IMP.mode = "portfolio";
+  renderImportControls(); renderImportPreview();
+}
+$("#imp-file").addEventListener("change", async e => { const f = e.target.files[0]; if (f) loadCsvText(await f.text(), f.name) });
+$("#imp-paste-go").onclick = () => loadCsvText($("#imp-paste").value, "");
+const drop = $("#imp-drop");
+drop.addEventListener("dragover", e => { e.preventDefault(); drop.classList.add("over") });
+drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+drop.addEventListener("drop", async e => { e.preventDefault(); drop.classList.remove("over"); const f = e.dataTransfer.files[0]; if (f) loadCsvText(await f.text(), f.name) });
+
+function importPlan() {
+  const m = IMP.map, cell = (r, k) => m[k] == null ? "" : String(r[m[k]] ?? "").trim();
+  const groups = new Map();
+  let skipped = 0;
+  for (const r of IMP.rows) {
+    const name = cell(r, "name"); if (!name) { skipped++; continue }
+    const qtyRaw = cell(r, "qty"); const qty = qtyRaw === "" ? 1 : Math.round(num(qtyRaw)); if (qty <= 0) { skipped++; continue }
+    const grade = cell(r, "grade"); const graded = grade && !/^(ungraded|raw|none|n\/a|-)$/i.test(grade);
+    const set = [cell(r, "set"), cell(r, "number")].filter(Boolean).join(" ");
+    const extra = [cell(r, "rarity"), cell(r, "variant")].filter(Boolean).join(" · ");
+    const it = { name, qty, game: normGame(cell(r, "game")), set, condition: graded ? grade : cell(r, "condition"), category: graded ? "Graded" : SEALED_RE.test(name) ? "Sealed" : "Single",
+      market: money2(cell(r, "market")), fileCost: money2(cell(r, "cost")), notes: [extra, cell(r, "notes")].filter(Boolean).join(" — ") };
+    const key = IMP.mode === "portfolio" ? (cell(r, "portfolio") || "Unsorted") : "__one";
+    if (!groups.has(key)) groups.set(key, []); groups.get(key).push(it);
+  }
+  const lots = []; const taken = []; let n = nextLotNumber();
+  for (const [key, items] of groups) {
+    const code = lotCode(n++); const name = key === "__one" ? IMP.lotName : key;
+    const mkt = items.reduce((s, i) => s + (i.market || 0) * i.qty, 0), units = items.reduce((s, i) => s + i.qty, 0), fileTotal = items.reduce((s, i) => s + (i.fileCost || 0) * i.qty, 0);
+    let paid = IMP.paid[key]; if (paid === undefined || paid === "") paid = IMP.alloc === "file" ? r2(fileTotal) : null; else paid = num(paid);
+    const method = IMP.alloc === "market" && mkt <= 0 ? "even" : IMP.alloc;
+    let seq = 0;
+    for (const i of items) {
+      i.cost = method === "file" ? r2(i.fileCost || 0) : paid == null ? 0 : method === "market" ? r2(paid * (i.market || 0) / mkt) : r2(paid / units);
+      i.price = i.market ? r2(i.market * num(IMP.listPct) / 100) : r2(i.cost);
+      i.sku = `${code}-${pad3(++seq)}`;
+    }
+    lots.push({ key, code, name, items, paid, mkt, units, fileTotal, method });
+  }
+  return { lots, skipped };
+}
+function renderImportControls() {
+  const optCols = k => `<option value="">— not in file —</option>` + IMP.headers.map((h, i) => `<option value="${i}" ${IMP.map[k] === i ? "selected" : ""}>${esc(h || `Column ${i + 1}`)}</option>`).join("");
+  const hasPf = IMP.map.portfolio != null, hasCost = IMP.map.cost != null;
+  if (!hasPf && IMP.mode === "portfolio") IMP.mode = "one";
+  if (!hasCost && IMP.alloc === "file") IMP.alloc = "market";
+  $("#imp-body").innerHTML = `
+    <div class="step"><h4>1. Check the columns · ${IMP.rows.length} rows found</h4>
+      <div class="fgrid">${IMPORT_FIELDS.map(([k, label]) => `<div class="field"><label for="imp-m-${k}">${esc(label)}</label><select id="imp-m-${k}" data-map="${k}">${optCols(k)}</select></div>`).join("")}</div></div>
+    <div class="step"><h4>2. Set up the lot</h4>
+      ${hasPf ? `<div class="seg" role="radiogroup" aria-label="Lots to create"><label><input type="radio" name="imp-mode" value="one" ${IMP.mode === "one" ? "checked" : ""}>Everything is one lot</label><label><input type="radio" name="imp-mode" value="portfolio" ${IMP.mode === "portfolio" ? "checked" : ""}>One lot per portfolio</label></div>` : ""}
+      <div id="imp-lots"></div>
+      <div class="fgrid">
+        <div class="field"><label for="imp-date">Bought on</label><input id="imp-date" type="date" value="${esc(IMP.date)}"></div>
+        <div class="field"><label for="imp-source">Bought from</label><input id="imp-source" value="${esc(IMP.source)}" placeholder="Walk-in, Facebook, auction…"></div>
+        <div class="field"><label for="imp-list">List price, % of market</label><input id="imp-list" type="number" min="1" step="1" value="${esc(IMP.listPct)}"></div>
+      </div>
+      <div class="field"><span class="hint" style="font-weight:500">Spread the price paid across cards</span>
+        <div class="seg" role="radiogroup" aria-label="Cost allocation"><label><input type="radio" name="imp-alloc" value="market" ${IMP.alloc === "market" ? "checked" : ""}>By market value</label><label><input type="radio" name="imp-alloc" value="even" ${IMP.alloc === "even" ? "checked" : ""}>Evenly per card</label>${hasCost ? `<label><input type="radio" name="imp-alloc" value="file" ${IMP.alloc === "file" ? "checked" : ""}>Use cost from file</label>` : ""}</div>
+        <span class="hint">By market value: a card worth 10% of the lot's market total carries 10% of what you paid. Best for mixed lots with a few big hits.</span></div>
+    </div>
+    <div class="step"><h4>3. Preview</h4><div id="imp-preview"></div></div>`;
+  renderImportLots();
+}
+function renderImportLots() {
+  const { lots } = importPlan();
+  $("#imp-lots").innerHTML = `<div class="mini-table"><table><thead><tr><th>Code</th><th>Lot name</th><th class="n">Cards</th><th class="n">Market total</th><th class="n">Price you paid</th></tr></thead><tbody>${lots.map(l => `<tr>
+    <td><span class="sku">${esc(l.code)}</span></td>
+    <td>${l.key === "__one" ? `<input id="imp-lotname" value="${esc(IMP.lotName)}" aria-label="Lot name" style="width:100%">` : esc(l.name)}</td>
+    <td class="n">${l.units}</td><td class="n">${money(l.mkt)}</td>
+    <td class="n"><input type="number" min="0" step="0.01" data-paid="${esc(l.key)}" value="${esc(IMP.paid[l.key] ?? (IMP.alloc === "file" ? r2(l.fileTotal) : ""))}" aria-label="Price paid for ${esc(l.name)}" style="width:110px;text-align:right" ${IMP.alloc === "file" ? "disabled" : ""}></td></tr>`).join("")}</tbody></table></div>`;
+}
+function renderImportPreview() {
+  const { lots, skipped } = importPlan();
+  const items = lots.flatMap(l => l.items);
+  const missing = IMP.alloc !== "file" && lots.some(l => l.paid == null);
+  const noMarket = items.filter(i => !i.market).length;
+  const totalPaid = lots.reduce((s, l) => s + (l.paid || 0), 0), totalList = items.reduce((s, i) => s + i.price * i.qty, 0);
+  $("#imp-preview").innerHTML = `
+    <div class="totals"><span>${lots.length} lot${lots.length === 1 ? "" : "s"}</span><span>${items.length} listings</span><span>${items.reduce((s, i) => s + i.qty, 0)} units</span><span>Paid <b>${money(totalPaid)}</b></span><span>List value <b>${money(totalList)}</b></span><span>Est. profit at list <b class="${cls(totalList * (1 - num(S.settings.estFeePct) / 100) - totalPaid)}">${money(totalList * (1 - num(S.settings.estFeePct) / 100) - totalPaid, { sign: true })}</b></span></div>
+    ${missing ? `<div class="hint wrn" style="margin-bottom:8px">Enter the price you paid for each lot to spread the cost across its cards.</div>` : ""}
+    ${noMarket ? `<div class="hint" style="margin-bottom:8px">${noMarket} listing${noMarket === 1 ? " has" : "s have"} no market price; ${noMarket === 1 ? "its" : "their"} list price is set to cost. Reprice ${noMarket === 1 ? "it" : "them"} after importing.</div>` : ""}
+    ${skipped ? `<div class="hint" style="margin-bottom:8px">${skipped} row${skipped === 1 ? "" : "s"} skipped (no name or zero quantity).</div>` : ""}
+    <div class="mini-table"><table><thead><tr><th>SKU</th><th>Item</th><th class="n">Qty</th><th class="n">Market</th><th class="n">Cost / unit</th><th class="n">List / unit</th></tr></thead><tbody>
+    ${items.slice(0, 60).map(i => `<tr><td><span class="sku">${esc(i.sku)}</span></td><td><div class="nm">${esc(i.name)}</div><div class="sub">${[i.game, i.set, i.condition, i.category].filter(Boolean).map(esc).join(" · ")}</div></td><td class="n">${i.qty}</td><td class="n">${i.market ? money(i.market) : "–"}</td><td class="n">${money(i.cost)}</td><td class="n">${money(i.price)}</td></tr>`).join("")}
+    ${items.length > 60 ? `<tr><td colspan="6" class="hint">…and ${items.length - 60} more</td></tr>` : ""}</tbody></table></div>`;
+  $("#imp-go").disabled = missing || !items.length || IMP.busy;
+  $("#imp-go").textContent = `Import ${items.length} listing${items.length === 1 ? "" : "s"}`;
+}
+$("#imp-body").addEventListener("change", e => {
+  const t = e.target; IMP.run = null;
+  if (t.dataset.map) { IMP.map[t.dataset.map] = t.value === "" ? null : Number(t.value); renderImportControls(); renderImportPreview(); return }
+  if (t.name === "imp-mode") { IMP.mode = t.value; renderImportLots() }
+  if (t.name === "imp-alloc") { IMP.alloc = t.value; renderImportLots() }
+  renderImportPreview();
+});
+$("#imp-body").addEventListener("input", e => {
+  const t = e.target; IMP.run = null;
+  if (t.dataset.paid != null) IMP.paid[t.dataset.paid] = t.value;
+  else if (t.id === "imp-lotname") IMP.lotName = t.value;
+  else if (t.id === "imp-date") IMP.date = t.value;
+  else if (t.id === "imp-source") IMP.source = t.value;
+  else if (t.id === "imp-list") IMP.listPct = t.value;
+  else return;
+  renderImportPreview();
+});
+$("#form-import").addEventListener("submit", async e => {
+  e.preventDefault(); if (IMP.busy) return;
+  // Retry after a failure reuses the same lot code and ids, so saved rows are overwritten, not duplicated.
+  IMP.run ||= { lots: importPlan().lots.map(l => ({ ...l, id: newId("l"), ids: l.items.map(() => newId("i")) })) };
+  const { lots } = IMP.run; const total = lots.reduce((s, l) => s + l.items.length, 0);
+  IMP.busy = true; $("#imp-go").disabled = true;
+  let done = 0; const now = Date.now();
+  try {
+    for (const l of lots) {
+      const lotId = l.id;
+      await put("lots", lotId, { code: l.code, name: (l.name || "").trim() || `Lot ${l.code}`, paid: l.method === "file" ? r2(l.fileTotal) : num(l.paid), acquiredAt: IMP.date || dayKey(), source: IMP.source.trim(), notes: `Imported from CSV · ${l.units} units`, createdAt: now });
+      const jobs = l.items.map((i, k) => () => put("items", l.ids[k], { name: i.name, game: i.game, set: i.set, category: i.category, condition: i.condition, qty: i.qty, cost: i.cost, price: i.price,
+        market: i.market == null ? "" : i.market, acquiredAt: IMP.date || dayKey(), source: IMP.source.trim(), notes: i.notes, lotId, sku: i.sku, soldUnits: 0, addedAt: now + k })
+        .then(() => { done++; $("#imp-status").textContent = `Saving ${done} of ${total}…` }));
+      const workers = Array.from({ length: 4 }, async () => { while (jobs.length) await jobs.shift()() });
+      await Promise.all(workers);
+    }
+    $("#dlg-import").close(); IMP.busy = false; IMP.run = null;
+    toast(`Imported ${total} listings into ${lots.map(l => l.code).join(", ")}`);
+    location.hash = "#lots";
+  } catch (err) { IMP.busy = false; $("#imp-status").textContent = `Stopped after ${done} of ${total}. Press Import again to finish without duplicates.`; fail(err) }
+});
+
+/* ---------- CSV export ---------- */
+const csvCell = v => { let s = String(v ?? ""); if (/^[=+\-@]/.test(s) && isNaN(s)) s = "'" + s; return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s };
+const toCsv = rows => rows.map(r => r.map(csvCell).join(",")).join("\n");
+async function save(name, rows) { try { await downloads.save({ filename: name, data: toCsv(rows) }) } catch (e) { if (e?.code !== "cancelled" && e?.code !== "declined") toast("The file wasn't saved.") } }
+function exportInv() {
+  const rows = [["SKU", "Lot", "Name", "Game", "Set", "Type", "Condition", "Qty", "Unit cost", "List price", "Market price", "Est. net per unit", "Margin %", "Acquired", "Age (days)", "Bought from", "Units sold", "Notes"]];
+  for (const it of allItems()) { const c = itemCalc(it); rows.push([it.sku, S.lots.get(it.lotId)?.code || "", it.name, it.game, it.set, it.category, it.condition, c.qty, c.cost, c.price, it.market, c.netUnit.toFixed(2), (c.marginPct * 100).toFixed(1), it.acquiredAt, c.age, it.source, num(it.soldUnits), it.notes]) }
+  save(`inventory-${dayKey()}.csv`, rows);
+}
+function exportSales() {
+  const rows = [["Date", "SKU", "Name", "Game", "Condition", "Channel", "Qty", "Unit price", "Unit cost", "Revenue", "Cost of goods", "Fees", "Shipping", "Profit", "Margin %"]];
+  for (const s of allSales()) { const c = saleCalc(s); rows.push([s.soldAt, s.sku, s.name, s.game, s.condition, s.channel, s.qty, s.unitPrice, s.unitCost, c.rev.toFixed(2), c.cogs.toFixed(2), c.fees.toFixed(2), c.ship.toFixed(2), c.profit.toFixed(2), (c.margin * 100).toFixed(1)]) }
+  save(`sales-${dayKey()}.csv`, rows);
+}
+
+/* ---------- boot ---------- */
+async function boot() {
+  render();
+  const slowT = setTimeout(() => { S.slow = true; render() }, 10000);
+  const use = n => window.claude?.use ? window.claude.use(n).catch(() => null) : Promise.resolve(null);
+  use("downloads").then(d => { downloads = d; if (d) render() });
+  db = await use("db");
+  if (!db) { clearTimeout(slowT); S.mode = "local"; S.slow = false; render(); return }
+  S.mode = "db";
+  const done = () => { if (S.got.items && S.got.sales && S.got.lots) { clearTimeout(slowT); S.slow = false } };
+  db.collection("lots").onSnapshot(snap => { S.lots = new Map(snap.docs.map(d => [d.id, { id: d.id, ...d.data() }])); if (!snap.metadata.fromCache) S.got.lots = true; done(); render() }, () => { clearTimeout(slowT); S.slow = true; render() });
+  const onErr = e => { clearTimeout(slowT); S.slow = true; render() };
+  db.collection("items").onSnapshot(snap => { S.items = new Map(snap.docs.map(d => [d.id, { id: d.id, ...d.data() }])); if (!snap.metadata.fromCache) S.got.items = true; done(); render() }, onErr);
+  db.collection("sales").onSnapshot(snap => { S.sales = new Map(snap.docs.map(d => [d.id, { id: d.id, ...d.data() }])); if (!snap.metadata.fromCache) S.got.sales = true; done(); render() }, onErr);
+  db.doc("settings/main").onSnapshot(snap => { S.settings = snap.exists ? { ...structuredClone(DEFAULTS), ...snap.data() } : structuredClone(DEFAULTS); fmtCache = {}; render() }, () => {});
+}
+boot();
+</script>
+
+</body></html>
